@@ -2,7 +2,7 @@ package interceptor
 
 import (
 	"context"
-	"log/slog"
+	"errors"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -11,6 +11,12 @@ import (
 )
 
 var _ Interceptor = (*AuthInterceptor[oidc.UserInfo])(nil)
+
+var (
+	ErrNoAuthHeader          = errors.New("authentication header not present")
+	ErrCouldNotFetchUserInfo = errors.New("user info could not be fetch from remote endpoint")
+	ErrParseError            = errors.New("could not parse user info")
+)
 
 type AuthInterceptor[T any] struct {
 	oidcProvider *oidc.Provider
@@ -23,40 +29,44 @@ func NewAuthInterceptor[T any](oidcProvider *oidc.Provider) AuthInterceptor[T] {
 }
 
 func (a *AuthInterceptor[T]) Unary() connect.UnaryInterceptorFunc {
-	interceptor := func(next connect.UnaryFunc) connect.UnaryFunc {
+	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return connect.UnaryFunc(func(
 			ctx context.Context,
 			req connect.AnyRequest,
 		) (connect.AnyResponse, error) {
 			authorization := req.Header().Get("Authorization")
 
-			if !strings.HasPrefix(authorization, "Bearer ") {
-				// do nothing if user is not authorized
-				return next(ctx, req)
-			}
-
-			token := strings.Split(authorization, "Bearer ")[1]
-
-			userInfo, err := a.oidcProvider.UserInfo(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
+			userInfo, err := a.parseUserInfo(ctx, authorization)
 			if err != nil {
-				// do nothing if userinfo could not be fetched
-				slog.Debug("Cannot get userInfo from remote server", UserInfoKey, userInfo)
-				return next(ctx, req)
-			}
-			var parsed T
-			err = userInfo.Claims(parsed)
-			if err != nil {
-				slog.Warn("Cannot parse userInfo", UserInfoKey, userInfo)
 				return next(ctx, req)
 			}
 
 			// store userinfo to context
-			ctx = context.WithValue(ctx, UserInfoKey, parsed)
+			ctx = context.WithValue(ctx, UserInfoKey, userInfo)
 
 			return next(ctx, req)
 		})
-	}
-	return connect.UnaryInterceptorFunc(interceptor)
+	})
+}
+
+func (a *AuthInterceptor[T]) StreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return connect.StreamingHandlerFunc(func(
+		ctx context.Context,
+		conn connect.StreamingHandlerConn,
+	) error {
+		authorization := conn.RequestHeader().Get("Authorization")
+
+		userInfo, err := a.parseUserInfo(ctx, authorization)
+		if err != nil {
+			// do nothing if user happens
+			return next(ctx, conn)
+		}
+
+		// store userinfo to context
+		ctx = context.WithValue(ctx, UserInfoKey, userInfo)
+
+		return next(ctx, conn)
+	})
 }
 
 // Context returns a UserInfo implementation from the context if exists, and an "ok" key if type could be casted
@@ -67,4 +77,26 @@ func (a *AuthInterceptor[T]) Context(ctx context.Context) (*T, bool) {
 	}
 
 	return userInfo, true
+}
+
+// parseUserInfo returns an UserInfo implementation from the authorization string, and an error
+func (a *AuthInterceptor[T]) parseUserInfo(ctx context.Context, authorization string) (t T, _ error) {
+	if !strings.HasPrefix(authorization, "Bearer ") {
+		return t, ErrNoAuthHeader
+	}
+
+	token := strings.Split(authorization, "Bearer ")[1]
+
+	userInfo, err := a.oidcProvider.UserInfo(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
+	if err != nil {
+		return t, ErrCouldNotFetchUserInfo
+	}
+
+	var parsed T
+	err = userInfo.Claims(parsed)
+	if err != nil {
+		return t, ErrParseError
+	}
+
+	return parsed, nil
 }

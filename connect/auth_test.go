@@ -12,25 +12,25 @@ import (
 
 func TestCreateZitadelInterceptor(t *testing.T) {
 	rawClaims := []byte(`{
-  "email": "road.runner@zitadel.com",
-  "email_verified": true,
-  "family_name": "Runner",
-  "given_name": "Road",
-  "locale": "en",
-  "name": "Road Runner",
-  "preferred_username": "road.runner@...asd.zitadel.cloud",
-  "sub": "166.....729",
-  "profile": "Runner Road",
-  "updated_at": 1655467738,
-  "urn:zitadel:iam:user:metadata": {
-    "ContractNumber": "MTIzNA"
-  },
-  "urn:zitadel:iam:org:project:roles": {
-    "interceptor": {
-      "admin": "admin.localhost"
-    }
-  }
-}`)
+	  "email": "road.runner@zitadel.com",
+	  "email_verified": true,
+	  "family_name": "Runner",
+	  "given_name": "Road",
+	  "locale": "en",
+	  "name": "Road Runner",
+	  "preferred_username": "road.runner@...asd.zitadel.cloud",
+	  "sub": "166.....729",
+	  "profile": "Runner Road",
+	  "updated_at": 1655467738,
+	  "urn:zitadel:iam:user:metadata": {
+	    "ContractNumber": "MTIzNA"
+	  },
+	  "urn:zitadel:iam:org:project:roles": {
+	    "interceptor": {
+	      "admin": "admin.localhost"
+	    }
+	  }
+	}`)
 
 	interceptor := NewAuthInterceptor[models.ZitadelUserInfo](&oidc.Provider{})
 
